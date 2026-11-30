@@ -1,0 +1,253 @@
+rules_version = '2';
+
+// SafeHer Firestore Security Rules — Phase 1 (accounts and profiles).
+//
+// Default posture is deny. Each phase adds only the collections it introduces,
+// so nothing is ever readable before the rules for it have been written.
+// Anything not matched below is denied by the final rule.
+//
+// Caretakers (family members with their own accounts) are linked to a user
+// through a one-use invite code. A link grants read access to that user's
+// emergency events and nothing else — never her contacts, settings or training
+// data — and only for as long as she keeps it.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasValidProfileShape(data) {
+      return data.uid is string
+        && data.name is string
+        && data.name.size() >= 2 && data.name.size() <= 60
+        && data.email is string
+        && data.phone is string
+        && (!('role' in data) || data.role in ['user', 'caretaker']);
+    }
+
+    // Accounts created before roles existed have none, and are users.
+    function roleOf(data) {
+      return data.get('role', 'user');
+    }
+
+    // A linked caretaker of `userId`.
+    function isGuardianOf(userId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(userId)/guardians/$(request.auth.uid));
+    }
+
+    // users/{userId} — a user's own profile. Never contains credentials.
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && hasValidProfileShape(request.resource.data);
+
+      // The role is fixed once chosen: signing in to her account and declaring
+      // it a caretaker's would switch off her protection.
+      allow update: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && hasValidProfileShape(request.resource.data)
+        && roleOf(request.resource.data) == roleOf(resource.data);
+
+      // Account deletion is not offered yet; it arrives with the privacy
+      // controls in Phase 8 and will run through a Cloud Function so that
+      // subcollections are cleaned up too.
+      allow delete: if false;
+    }
+
+    // users/{userId}/contacts/{contactId} — trusted contacts.
+    match /users/{userId}/contacts/{contactId} {
+      function hasValidContactShape(data) {
+        return data.name is string
+          && data.name.size() >= 2 && data.name.size() <= 60
+          && data.phone is string
+          && data.phone.matches('^\\+[1-9][0-9]{6,14}$')
+          && (data.email == null || data.email is string)
+          && data.relationship is string && data.relationship.size() <= 40
+          && data.isEmergencyContact is bool;
+      }
+
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && hasValidContactShape(request.resource.data);
+    }
+
+    // users/{userId}/settings/{settingsId} — safety preferences.
+    match /users/{userId}/settings/{settingsId} {
+      function hasValidSettingsShape(data) {
+        return (!('verificationSeconds' in data)
+                 || (data.verificationSeconds is int
+                     && data.verificationSeconds >= 15
+                     && data.verificationSeconds <= 60))
+          && (!('voiceLanguages' in data)
+               || (data.voiceLanguages is list && data.voiceLanguages.size() <= 3))
+          && (!('motionDetectionEnabled' in data) || data.motionDetectionEnabled is bool)
+          && (!('voiceDetectionEnabled' in data) || data.voiceDetectionEnabled is bool)
+          && (!('shareLocationWithContacts' in data) || data.shareLocationWithContacts is bool)
+          && (!('captureAudioEvidence' in data) || data.captureAudioEvidence is bool)
+          && (!('autoSendSms' in data) || data.autoSendSms is bool)
+          && (!('autoSendDelaySeconds' in data)
+               || (data.autoSendDelaySeconds is int
+                   && data.autoSendDelaySeconds >= 0
+                   && data.autoSendDelaySeconds <= 15))
+          && (!('locationUpdateSeconds' in data)
+               || (data.locationUpdateSeconds is int
+                   && data.locationUpdateSeconds >= 0
+                   && data.locationUpdateSeconds <= 120));
+      }
+
+      allow read: if isOwner(userId);
+      // setDoc(..., { merge: true }) issues writes carrying only changed fields,
+      // so every field check is conditional on the field being present.
+      allow write: if isOwner(userId) && hasValidSettingsShape(request.resource.data);
+    }
+
+    // users/{userId}/trainingSessions/{sessionId} — labelled sensor recordings
+    // collected by the user, downloaded by the PC training pipeline.
+    match /users/{userId}/trainingSessions/{sessionId} {
+      allow read, write, delete: if isOwner(userId);
+
+      // Sample chunks. Capped so a bug cannot fill the project's quota with one
+      // runaway recording.
+      //
+      // Samples arrive flattened — Firestore has no nested arrays, so a chunk is
+      // one list of count * width numbers, not a list of 7-value rows. The cap
+      // stays expressed in samples, and the size check ties the declared count
+      // to the payload so neither can be inflated on its own.
+      match /chunks/{chunkId} {
+        allow read, delete: if isOwner(userId);
+        allow write: if isOwner(userId)
+          && request.resource.data.values is list
+          && request.resource.data.count is int
+          && request.resource.data.count > 0
+          && request.resource.data.count <= 1000
+          // Matches SAMPLE_TUPLE_ORDER.length in src/types/training.ts.
+          && request.resource.data.width == 7
+          && request.resource.data.values.size() == request.resource.data.count * 7;
+      }
+    }
+
+    // users/{userId}/emergencyEvents/{eventId} — the emergency record.
+    match /users/{userId}/emergencyEvents/{eventId} {
+      function hasValidEventShape(data) {
+        return data.userId == userId
+          && data.createdAt is number
+          && data.status in ['ACTIVE', 'NOTIFIED', 'RESOLVED', 'CANCELLED']
+          && data.triggerType in ['MANUAL_SOS', 'MOTION', 'VOICE', 'MULTIMODAL'];
+      }
+
+      // Her caretakers may read — never write. The record of an emergency is
+      // hers, and must stay faithful to what her phone reported.
+      allow read: if isOwner(userId) || isGuardianOf(userId);
+      allow create: if isOwner(userId) && hasValidEventShape(request.resource.data);
+
+      // Updates may not rewrite how the event began or when it was created:
+      // an emergency record must stay faithful to what actually happened.
+      allow update: if isOwner(userId)
+        && hasValidEventShape(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.triggerType == resource.data.triggerType;
+
+      // Deletion is possible, but not in the moment.
+      //
+      // Two requirements are in tension: a user has a right to erase their own
+      // data, and someone holding a stolen unlocked phone must not be able to
+      // wipe the record of what just happened. The resolution is a delay — an
+      // event can be deleted only once it is closed AND at least 24 hours old.
+      // That leaves ordinary cleanup available while removing any value in
+      // deleting an event during or just after an incident.
+      allow delete: if isOwner(userId)
+        && resource.data.status in ['RESOLVED', 'CANCELLED']
+        && resource.data.resolvedAt is number
+        && request.time.toMillis() > resource.data.resolvedAt + 24 * 60 * 60 * 1000;
+    }
+
+    // users/{userId}/guardians/{guardianId} — a caretaker linked to this user.
+    //
+    // Created only by the caretaker, only by redeeming one of her unused,
+    // unexpired invites, and in the same batch that marks the invite used, so a
+    // code works exactly once. She can see and remove her caretakers; a
+    // caretaker can see and leave their own link, and change only the push
+    // token her phone uses to reach them.
+    match /users/{userId}/guardians/{guardianId} {
+      function invitePath(code) {
+        return /databases/$(database)/documents/guardianInvites/$(code);
+      }
+
+      allow read, delete: if isOwner(userId) || isOwner(guardianId);
+
+      allow create: if isOwner(guardianId)
+        && guardianId != userId
+        && request.resource.data.guardianUid == guardianId
+        && request.resource.data.ownerUid == userId
+        && request.resource.data.guardianName is string
+        && request.resource.data.guardianName.size() <= 60
+        && request.resource.data.pushToken == null
+        && request.resource.data.inviteCode is string
+        && get(invitePath(request.resource.data.inviteCode)).data.ownerUid == userId
+        && !('usedBy' in get(invitePath(request.resource.data.inviteCode)).data)
+        && get(invitePath(request.resource.data.inviteCode)).data.expiresAt > request.time.toMillis()
+        && getAfter(invitePath(request.resource.data.inviteCode)).data.usedBy == guardianId;
+
+      allow update: if isOwner(guardianId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pushToken'])
+        && request.resource.data.pushToken is string
+        && request.resource.data.pushToken.size() <= 200;
+    }
+
+    // users/{caretakerId}/linkedUsers/{userId} — the caretaker's list of people.
+    // Written only alongside a real link; either side may remove it.
+    match /users/{caretakerId}/linkedUsers/{userId} {
+      allow read: if isOwner(caretakerId);
+      allow create: if isOwner(caretakerId)
+        && request.resource.data.ownerUid == userId
+        && request.resource.data.ownerName is string
+        && request.resource.data.ownerName.size() <= 60
+        && existsAfter(/databases/$(database)/documents/users/$(userId)/guardians/$(caretakerId));
+      allow delete: if isOwner(caretakerId) || isOwner(userId);
+    }
+
+    // guardianInvites/{code} — a one-use, fifteen-minute invite.
+    //
+    // The code is the secret, so invites can be fetched by code but never
+    // listed. Redeeming may only stamp who used it, once, before expiry.
+    match /guardianInvites/{code} {
+      allow get: if isSignedIn();
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && code.matches('^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{8}$')
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerName is string
+        && request.resource.data.ownerName.size() <= 60
+        && request.resource.data.expiresAt is number
+        && request.resource.data.expiresAt > request.time.toMillis()
+        && request.resource.data.expiresAt <= request.time.toMillis() + 16 * 60 * 1000
+        && !('usedBy' in request.resource.data);
+
+      allow update: if isSignedIn()
+        && !('usedBy' in resource.data)
+        && resource.data.ownerUid != request.auth.uid
+        && resource.data.expiresAt > request.time.toMillis()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt'])
+        && request.resource.data.usedBy == request.auth.uid
+        && request.resource.data.usedAt is number;
+
+      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Everything else, including every subcollection, is denied until the
+    // phase that introduces it adds an explicit rule.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

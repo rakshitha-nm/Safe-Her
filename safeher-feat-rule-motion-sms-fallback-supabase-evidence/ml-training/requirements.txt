@@ -1,0 +1,17 @@
+# SafeHer motion model — training environment
+#
+# Requires Python 3.12. TensorFlow publishes no wheel for Python 3.13+ (verified
+# on 2026-09-07 against 3.14.6), so a dedicated interpreter is needed even if the
+# system Python is newer. See docs/ml.md.
+
+numpy>=1.26,<3
+pandas>=2.2
+scipy>=1.11
+scikit-learn>=1.5
+tensorflow>=2.16,<3
+matplotlib>=3.8
+seaborn>=0.13
+jupyterlab>=4.0
+
+# Downloading uploaded training sessions from Firestore.
+firebase-admin>=6.5

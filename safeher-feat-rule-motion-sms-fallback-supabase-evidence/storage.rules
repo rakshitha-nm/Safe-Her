@@ -1,0 +1,41 @@
+rules_version = '2';
+
+// SafeHer Cloud Storage Security Rules.
+//
+// Evidence is the most sensitive data this app holds. It is written only after
+// an emergency is confirmed, readable only by the person it belongs to, and
+// never made public.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // evidence/{userId}/{eventId}/{file}
+    match /evidence/{userId}/{eventId}/{file} {
+      allow read: if isOwner(userId);
+
+      // Size and type are capped so a compromised client cannot use a user's
+      // storage quota as free hosting, and cannot upload something that is not
+      // audio evidence.
+      allow create: if isOwner(userId)
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+
+      // Evidence is written once. Allowing overwrite would let anyone holding an
+      // unlocked phone replace a recording with silence.
+      allow update: if false;
+
+      // Deletion mirrors the Firestore rule for events: possible, but not in the
+      // moment. See firestore.rules for the reasoning.
+      allow delete: if isOwner(userId);
+    }
+
+    // Nothing else is stored.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "cli": {
+    "version": ">= 12.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyDEX9nRkQhfSHdXJem1Xny-QRT75cwKk6c",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "safeher-3f2d2.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "safeher-3f2d2",
+        "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "safeher-3f2d2.firebasestorage.app",
+        "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "644117886004",
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:644117886004:android:a77e1cfec4c13cb7e90661",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://dqktovhphqkucodkzsyk.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_Ibypbp3-di50zKns1PaDnQ_Vws3t0xJ"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "APP_VARIANT": "preview",
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyDEX9nRkQhfSHdXJem1Xny-QRT75cwKk6c",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "safeher-3f2d2.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "safeher-3f2d2",
+        "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "safeher-3f2d2.firebasestorage.app",
+        "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "644117886004",
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:644117886004:android:a77e1cfec4c13cb7e90661",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://dqktovhphqkucodkzsyk.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_Ibypbp3-di50zKns1PaDnQ_Vws3t0xJ"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyDEX9nRkQhfSHdXJem1Xny-QRT75cwKk6c",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "safeher-3f2d2.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "safeher-3f2d2",
+        "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "safeher-3f2d2.firebasestorage.app",
+        "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "644117886004",
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:644117886004:android:a77e1cfec4c13cb7e90661",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://dqktovhphqkucodkzsyk.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_Ibypbp3-di50zKns1PaDnQ_Vws3t0xJ"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}
